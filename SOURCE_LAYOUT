@@ -21,7 +21,7 @@ universe_time.c: Code for converting scale factors to times.
 nfw.c: Code for calculating the scale radius.
 
 io/meta_io.c: Code for reading and writing particle and halo data.
-io/io_[ascii|art|gadget|generic|tipsy|internal].c: 
+io/io_[ascii|art|gadget|generic|ramses2|tipsy|internal].c: 
    Code for reading particle formats.
 io/io_bgc2.c: Code for writing particles in the BGC2 format
 io/io_util.c: Code for reading FORTRAN formats and swapping endianness.

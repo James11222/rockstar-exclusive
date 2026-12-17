@@ -58,7 +58,7 @@ non-Unix environments.  (Mac OS X is fine; Windows is not).
     Several example configuration files have been provided.  If you have a
     small simulation file and you'd like to run Rockstar on a single processor
     to test its output, edit the file "`quickstart.cfg`" and change the file
-    format to one of `ASCII`, `GADGET`, `AREPO`, `ART`, 
+    format to one of `ASCII`, `GADGET`, `AREPO`, `ART`, `RAMSES2`,
     or `TIPSY` to match your simulation file.  If you use the `ART` option,
     only PMss files are currently supported.  (PMcrs files, which do not include particle IDs
     explicitly, are not supported).
@@ -78,6 +78,22 @@ non-Unix environments.  (Mac OS X is fine; Windows is not).
     `AREPO_MASS_CONVERSION` to convert internal snapshot units to comoving Mpc/h
     and Msun/h, respectively.  Make sure to compile Rockstar with "`make with_hdf5`";
     otherwise, the code will not accept these config options.
+    
+    If you use `RAMSES2` (RAMSES2 / mini-ramses `part.NNNNN` outputs; classic
+    RAMSES outputs have a different layout and are not supported), set
+    `FILENAME` to the output folder (e.g. `output_<snap>`), not to a part file.
+    All `part.NNNNN` files in that folder are read as one list of particles, in
+    file order, and split evenly into `NUM_BLOCKS` blocks, so `NUM_BLOCKS`
+    (and the number of readers) need not match the number of part files, and
+    one large part file can be shared by several readers.  The cosmology, box
+    size, scale factor and particle mass are read from `info.txt`,
+    `part_header.txt` and the particle mass column, so you do not set them.
+    Positions become comoving Mpc/h (`unit_l/aexp`), velocities physical
+    peculiar km/s (`unit_l/unit_t`), and `birth_id` is used as the particle
+    ID.  All particles must have the same mass.  Without `SNAPSHOT_NAMES`,
+    `<snap>` is written with five digits (`00046`).  Passing a single
+    `part.NNNNN` file (e.g. on the command line) reads that whole file.  See
+    `scripts/ramses2.cfg` and `scripts/ramses2.sbatch`.
     
     If you use `TIPSY`, you should set the length and velocity
     conversion multipliers (`TIPSY_LENGTH_CONVERSION` and `TIPSY_MASS_CONVERSION`)

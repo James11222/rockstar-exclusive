@@ -77,6 +77,18 @@ Ported from `../../rockstar` (yt-project lineage, branch `exclusive`, commit b07
   - Subhalos have the same `fof_id` as their parent, and no halo has `fof_id < 0`.
 - Multi-writer runs can split or merge a few FOF groups compared with a serial run, because Rockstar's FOF approximation depends on particle order and domain: when a particle has more than `FOF_SKIP_THRESH` (16) neighbours, `rockstar()` links every group within twice the linking length. The yt-lineage build shows the same behaviour.
 
+## RAMSES2 reader (`FILE_FORMAT = "RAMSES2"`)
+
+`io/io_ramses2.c` reads RAMSES2 / mini-ramses `output_NNNNN/part.NNNNN` files directly; it replaces the old `old/convert_to_ascii.py` → ASCII route. It is for RAMSES2 only: classic RAMSES writes Fortran-record `part_NNNNN.outXXXXX` files with a different layout, and `FILE_FORMAT = "RAMSES"` is rejected as unknown.
+
+- File layout: int32 ndim, int32 npart, then one contiguous array per field component, in the order `part_header.txt` lists them (`pos f4 3`, `vel f4 3`, `mass f4 1`, `level i4 1`, `birth_id i4 1`). The reader computes column offsets from that list and checks the file size against it.
+- `FILENAME` names the output folder (`output_<snap>`). The particles of all its part files form one list in file order, and block `b` of `NUM_BLOCKS` reads `particle_range(total, b, NUM_BLOCKS)` of that list, with a seek per column. So several readers can share one part file, and `NUM_BLOCKS` is independent of `nfile`. A path to a single part file reads that whole file and ignores the block.
+- Because the loader needs the block number, callers that read a block use `read_particles_block(filename, block, num_blocks)` (`io/meta_io.c`); `read_particles(filename)` reads everything.
+- Units follow `old/convert_to_ascii.py`: `pos * unit_l/Mpc * h / aexp`, `vel * unit_l/unit_t / 1e5`, `PARTICLE_MASS = mass * unit_d * unit_l^3 / Msun * h`, with astropy's Mpc and Msun values. `SCALE_NOW`, `h0`, `Om`, `Ol`, `BOX_SIZE`, `TOTAL_PARTICLES`, `PARTICLE_MASS` and `AVG_PARTICLE_SPACING` come from the files, so cfg values for them are overwritten.
+- Particle IDs are `birth_id`, which is stable across snapshots; `TEMPORAL_HALO_FINDING` matches halos across snapshots by particle ID, and RAMSES reorders particles at every output, so file-index IDs would not work.
+- `omega_m + omega_l - 1` is about -8e-5 in the L250_N512 run: the reader warns above 1e-5 and aborts above 1e-3. It also aborts on unequal particle masses.
+- Without `SNAPSHOT_NAMES`, `<snap>` is formatted `%05d`. With a names file of `00046`-style lines, outputs are `halos_00046.*`.
+
 ## Conventions
 
 - Use the wrappers in `check_syscalls.h` (`check_fopen`, `check_realloc`, `check_realloc_s`, `check_fread`, ...) for IO and allocation; they abort with a message on failure.

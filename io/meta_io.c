@@ -18,6 +18,7 @@
 #include "io_gadget.h"
 #include "io_generic.h"
 #include "io_internal.h"
+#include "io_ramses2.h"
 #include "io_tipsy.h"
 #include "meta_io.h"
 #include "../distance.h"
@@ -72,6 +73,8 @@ void get_input_filename(char *buffer, int maxlen, int64_t snap, int64_t block) {
 	      !strncasecmp(FILE_FORMAT, "LGADGET", 7) ||
 	      !strncasecmp(FILE_FORMAT, "AREPO", 5))
 	    snprintf(buffer+out, maxlen-out, "%03"PRId64, snap);
+	  else if (!strcasecmp(FILE_FORMAT, "RAMSES2"))
+	    snprintf(buffer+out, maxlen-out, "%05"PRId64, snap);
 	  else snprintf(buffer+out, maxlen-out, "%"PRId64, snap);
 	}
       } 
@@ -99,6 +102,12 @@ void get_output_filename(char *buffer, int maxlen, int64_t snap, int64_t chunk, 
 
 
 void read_particles(char *filename) {
+  read_particles_block(filename, -1, NUM_BLOCKS);
+}
+
+//block / num_blocks are used only by readers that split one input path
+//into several blocks (RAMSES2 output folders); block < 0 reads everything.
+void read_particles_block(char *filename, int64_t block, int64_t num_blocks) {
   int64_t i, j, gadget = 0;
   int64_t p_start = num_p;
   float dx, ds, z, a, vel_mul;
@@ -117,6 +126,9 @@ void read_particles(char *filename) {
   else if (!strncasecmp(FILE_FORMAT, "GENERIC", 7)) {
     assert(load_particles_generic != NULL);
     load_particles_generic(filename, &p, &num_p);
+  }
+  else if (!strcasecmp(FILE_FORMAT, "RAMSES2")) {
+    load_particles_ramses2(filename, block, num_blocks, &p, &num_p);
   }
   else if (!strncasecmp(FILE_FORMAT, "TIPSY", 5)) {
     load_particles_tipsy(filename, &p, &num_p);

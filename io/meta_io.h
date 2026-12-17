@@ -13,6 +13,7 @@ void get_input_filename(char *buffer, int maxlen, int64_t snap, int64_t block);
 void get_output_filename(char *buffer, int maxlen, int64_t snap, 
 			 int64_t chunk, char *type);
 void read_particles(char *filename);
+void read_particles_block(char *filename, int64_t block, int64_t num_blocks);
 int64_t count_halos_to_print(float *bounds);
 void delete_binary(int64_t snap, int64_t chunk);
 void output_halos(int64_t id_offset, int64_t snap, 

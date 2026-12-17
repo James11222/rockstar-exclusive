@@ -1296,6 +1296,7 @@ void client(int64_t type) {
 	  read_input_names(LIGHTCONE_ALT_SNAPS, &snapnames, &NUM_SNAPS);
 	LIGHTCONE = 2;
 	get_input_filename(buffer, 1024, snap, block-(NUM_BLOCKS/2));
+	read_particles_block(buffer, block-(NUM_BLOCKS/2), NUM_BLOCKS/2);
       }
       else {
 	if (LIGHTCONE == 2) {
@@ -1303,8 +1304,10 @@ void client(int64_t type) {
 	  read_input_names(SNAPSHOT_NAMES, &snapnames, &NUM_SNAPS);
 	}	  
 	get_input_filename(buffer, 1024, snap, block);
+	read_particles_block(buffer, block,
+			     (LIGHTCONE && strlen(LIGHTCONE_ALT_SNAPS)) ?
+			     NUM_BLOCKS/2 : NUM_BLOCKS);
       }
-      read_particles(buffer);
       if (!block) output_config(NULL);
     }
       
