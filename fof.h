@@ -7,7 +7,15 @@
 struct fof {
   int64_t num_p;
   struct particle *particles;
+  /* Global id of the 3D FOF group, copied into halo.fof_id by find_subs().
+     Only set on the top-level 3D groups (see rockstar() and
+     convert_bgroups_to_metafofs()); unused on the 6D subfofs in groupies.c. */
+  int64_t id;
 };
+
+/* FOF group ids in parallel runs are chunk*FOF_ID_CHUNK_STRIDE + the group's
+   index in that writer's all_fofs[], so they are unique across writers. */
+#define FOF_ID_CHUNK_STRIDE ((int64_t)1000000000000LL)
 
 struct smallfof {
   int64_t root;
