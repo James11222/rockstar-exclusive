@@ -118,6 +118,7 @@ void add_new_halo(void) {
 	extra_info[i].ph = extra_info[i].prev_cochild = extra_info[i].sub_of = -1;
       extra_info[i].max_metric = 0;
       halos[i].flags |= GROWING_FLAG;
+      halos[i].fof_id = -1;
     }
   }
   num_halos++;
@@ -528,8 +529,10 @@ void find_subs(struct fof *f) {
   for (i=h_start; i<num_halos; i++) calc_additional_halo_props(halos + i);
 
   memcpy(f->particles, copies, sizeof(struct particle)*f->num_p);
-  for (i=h_start; i<num_halos; i++)
+  for (i=h_start; i<num_halos; i++) {
     halos[i].p_start += (f->particles - p);
+    halos[i].fof_id = f->id;
+  }
 }
 
 

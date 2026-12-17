@@ -18,6 +18,7 @@
 #include "io_gadget.h"
 #include "io_generic.h"
 #include "io_internal.h"
+#include "io_ramses2.h"
 #include "io_tipsy.h"
 #include "meta_io.h"
 #include "../distance.h"
@@ -72,6 +73,8 @@ void get_input_filename(char *buffer, int maxlen, int64_t snap, int64_t block) {
 	      !strncasecmp(FILE_FORMAT, "LGADGET", 7) ||
 	      !strncasecmp(FILE_FORMAT, "AREPO", 5))
 	    snprintf(buffer+out, maxlen-out, "%03"PRId64, snap);
+	  else if (!strcasecmp(FILE_FORMAT, "RAMSES2"))
+	    snprintf(buffer+out, maxlen-out, "%05"PRId64, snap);
 	  else snprintf(buffer+out, maxlen-out, "%"PRId64, snap);
 	}
       } 
@@ -99,6 +102,12 @@ void get_output_filename(char *buffer, int maxlen, int64_t snap, int64_t chunk, 
 
 
 void read_particles(char *filename) {
+  read_particles_block(filename, -1, NUM_BLOCKS);
+}
+
+//block / num_blocks are used only by readers that split one input path
+//into several blocks (RAMSES2 output folders); block < 0 reads everything.
+void read_particles_block(char *filename, int64_t block, int64_t num_blocks) {
   int64_t i, j, gadget = 0;
   int64_t p_start = num_p;
   float dx, ds, z, a, vel_mul;
@@ -117,6 +126,9 @@ void read_particles(char *filename) {
   else if (!strncasecmp(FILE_FORMAT, "GENERIC", 7)) {
     assert(load_particles_generic != NULL);
     load_particles_generic(filename, &p, &num_p);
+  }
+  else if (!strcasecmp(FILE_FORMAT, "RAMSES2")) {
+    load_particles_ramses2(filename, block, num_blocks, &p, &num_p);
   }
   else if (!strncasecmp(FILE_FORMAT, "TIPSY", 5)) {
     load_particles_tipsy(filename, &p, &num_p);
@@ -224,6 +236,12 @@ int64_t print_ascii_header_info(FILE *output, float *bounds, int64_t np) {
 		     " (physical)\n"
 	    "#Note: idx, i_so, and i_ph are internal debugging quantities\n");
   chars += fprintf(output, "#Np is an internal debugging quantity.\n");
+  chars += fprintf(output, "#Note: *_excl columns exclude particles assigned to substructure "
+		   "(i.e., only particles directly bound to the halo itself); they are "
+		   "computed using the same unbinding procedure and halo centers as the "
+		   "corresponding inclusive columns.\n");
+  chars += fprintf(output, "#Note: fof_id / FOF_ID is the 3D FOF group (linking length above) "
+		   "the halo was found in; halos sharing it came from the same group.\n");
   chars += fprintf(output, "#Rockstar Version: %s\n", ROCKSTAR_VERSION);
   return chars;
 }
@@ -236,14 +254,15 @@ void output_ascii(int64_t id_offset, int64_t snap, int64_t chunk, float *bounds)
   get_output_filename(buffer, 1024, snap, chunk, "ascii");
   output = check_fopen(buffer, "w");
 
-  fprintf(output, "#id num_p m%s mbound_%s r%s vmax rvmax vrms x y z vx vy vz Jx Jy Jz E Spin PosUncertainty VelUncertainty bulk_vx bulk_vy bulk_vz BulkVelUnc n_core m%s m%s m%s m%s Xoff Voff spin_bullock b_to_a c_to_a A[x] A[y] A[z] b_to_a(%s) c_to_a(%s) A[x](%s) A[y](%s) A[z](%s) Rs Rs_Klypin T/|U| M_pe_Behroozi M_pe_Diemer Halfmass_Radius idx i_so i_ph num_cp mmetric\n", MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION2, MASS_DEFINITION3, MASS_DEFINITION4, MASS_DEFINITION5, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4);
+  fprintf(output, "#id num_p m%s mbound_%s r%s vmax rvmax vrms x y z vx vy vz Jx Jy Jz E Spin PosUncertainty VelUncertainty bulk_vx bulk_vy bulk_vz BulkVelUnc n_core m%s m%s m%s m%s Xoff Voff spin_bullock b_to_a c_to_a A[x] A[y] A[z] b_to_a(%s) c_to_a(%s) A[x](%s) A[y](%s) A[z](%s) Rs Rs_Klypin T/|U| M_pe_Behroozi M_pe_Diemer Halfmass_Radius idx i_so i_ph num_cp mmetric m%s_excl mbound_%s_excl r%s_excl vmax_excl rvmax_excl vrms_excl m%s_excl m%s_excl m%s_excl m%s_excl Rs_excl Rs_Klypin_excl mbound_tot mbound_tot_excl fof_id\n", MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION2, MASS_DEFINITION3, MASS_DEFINITION4, MASS_DEFINITION5, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION2, MASS_DEFINITION3, MASS_DEFINITION4, MASS_DEFINITION5);
   print_ascii_header_info(output, bounds, num_p);
 
   for (i=0; i<num_halos; i++) {
     if (!_should_print(halos+i, bounds)) continue;
     th = halos+i;
     fprintf(output, "%"PRId64" %"PRId64" %.3e %.3e"
-	    " %f %f %f %f %f %f %f %f %f %f %g %g %g %g %g %f %f %f %f %f %f %"PRId64" %e %e %e %e %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %e %e %f %"PRId64" %"PRId64" %"PRId64" %"PRId64" %f\n", id+id_offset,
+	    " %f %f %f %f %f %f %f %f %f %f %g %g %g %g %g %f %f %f %f %f %f %"PRId64" %e %e %e %e %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %e %e %f %"PRId64" %"PRId64" %"PRId64" %"PRId64" %f"
+	    " %.3e %.3e %f %f %f %f %e %e %e %e %f %f %.3e %.3e %"PRId64"\n", id+id_offset,
 	    th->num_p, th->m, th->mgrav, th->r,	th->vmax, th->rvmax, th->vrms,
 	    th->pos[0], th->pos[1], th->pos[2], th->pos[3], th->pos[4],
 	    th->pos[5], th->J[0], th->J[1], th->J[2], th->energy, th->spin,
@@ -254,7 +273,10 @@ void output_ascii(int64_t id_offset, int64_t snap, int64_t chunk, float *bounds)
 	    th->A[0], th->A[1], th->A[2], th->b_to_a2, th->c_to_a2,
 	    th->A2[0], th->A2[1], th->A2[2], th->rs, th->klypin_rs, th->kin_to_pot,
 	    th->m_pe_b, th->m_pe_d, th->halfmass_radius,
-	    i, extra_info[i].sub_of, extra_info[i].ph, th->num_child_particles, extra_info[i].max_metric);
+	    i, extra_info[i].sub_of, extra_info[i].ph, th->num_child_particles, extra_info[i].max_metric,
+	    th->m_excl, th->mgrav_excl, th->r_excl, th->vmax_excl, th->rvmax_excl, th->vrms_excl,
+	    th->alt_m_excl[0], th->alt_m_excl[1], th->alt_m_excl[2], th->alt_m_excl[3],
+	    th->rs_excl, th->klypin_rs_excl, th->mbound_tot, th->mbound_tot_excl, th->fof_id);
     id++;
   }
   fclose(output);
@@ -370,8 +392,9 @@ char *gen_merger_catalog(int64_t snap, int64_t chunk, struct halo *halos, int64_
     char buffer[1024];
     snprintf(buffer, 1024, "%s/out_%"PRId64".list", OUTBASE, snap);
     output = check_fopen(buffer, "w");
-    hchars += fprintf(output, "#ID DescID M%s Vmax Vrms R%s Rs Np X Y Z VX VY VZ JX JY JZ Spin rs_klypin M%s_all M%s M%s M%s M%s Xoff Voff spin_bullock b_to_a c_to_a A[x] A[y] A[z] b_to_a(%s) c_to_a(%s) A[x](%s) A[y](%s) A[z](%s) T/|U| M_pe_Behroozi M_pe_Diemer Halfmass_Radius\n",
-		      MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION2, MASS_DEFINITION3, MASS_DEFINITION4, MASS_DEFINITION5, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4);
+    hchars += fprintf(output, "#ID DescID M%s Vmax Vrms R%s Rs Np X Y Z VX VY VZ JX JY JZ Spin rs_klypin M%s_all M%s M%s M%s M%s Xoff Voff spin_bullock b_to_a c_to_a A[x] A[y] A[z] b_to_a(%s) c_to_a(%s) A[x](%s) A[y](%s) A[z](%s) T/|U| M_pe_Behroozi M_pe_Diemer Halfmass_Radius M%s_excl Vmax_excl Vrms_excl R%s_excl Rs_excl rs_klypin_excl M%s_all_excl M%s_excl M%s_excl M%s_excl M%s_excl FOF_ID\n",
+		      MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION2, MASS_DEFINITION3, MASS_DEFINITION4, MASS_DEFINITION5, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4, MASS_DEFINITION4,
+		      MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION, MASS_DEFINITION2, MASS_DEFINITION3, MASS_DEFINITION4, MASS_DEFINITION5);
     hchars += print_ascii_header_info(output, NULL, 0);
     fclose(output);
   }
@@ -387,7 +410,8 @@ char *gen_merger_catalog(int64_t snap, int64_t chunk, struct halo *halos, int64_
     m = (BOUND_PROPS) ? th->mgrav : th->m;
     chars += snprintf(cur_pos, 1024, "%"PRId64" %"PRId64" %.4e %.2f %.2f %.3f %.3f %"PRId64" %.5f "
 		      "%.5f %.5f %.2f %.2f %.2f %.3e %.3e %.3e %.5f %.5f %.4e %.4e %.4e %.4e %.4e "
-		      "%.5f %.2f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.4f %.3e %.3e %.3f\n",
+		      "%.5f %.2f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.4f %.3e %.3e %.3f"
+		      " %.4e %.2f %.2f %.3f %.3f %.5f %.4e %.4e %.4e %.4e %.4e %"PRId64"\n",
 	    th->id, th->desc, m, th->vmax, th->vrms, th->r, th->rs,
 	    th->num_p, th->pos[0], th->pos[1], th->pos[2], th->pos[3],
 	    th->pos[4], th->pos[5], th->J[0], th->J[1], th->J[2], th->spin,
@@ -395,7 +419,11 @@ char *gen_merger_catalog(int64_t snap, int64_t chunk, struct halo *halos, int64_
 	    th->alt_m[3], th->Xoff, th->Voff, th->bullock_spin, th->b_to_a,
 	    th->c_to_a, th->A[0], th->A[1], th->A[2], th->b_to_a2, th->c_to_a2,
 	    th->A2[0], th->A2[1], th->A2[2], th->kin_to_pot, 
-	    th->m_pe_b, th->m_pe_d, th->halfmass_radius);
+	    th->m_pe_b, th->m_pe_d, th->halfmass_radius,
+	    (BOUND_PROPS ? th->mgrav_excl : th->m_excl), th->vmax_excl, th->vrms_excl,
+	    th->r_excl, th->rs_excl, th->klypin_rs_excl, th->m_excl,
+	    th->alt_m_excl[0], th->alt_m_excl[1], th->alt_m_excl[2], th->alt_m_excl[3],
+	    th->fof_id);
   }
   *cat_length = chars;
   *header_length = hchars;

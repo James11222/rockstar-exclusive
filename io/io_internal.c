@@ -168,6 +168,12 @@ void load_binary_header(int64_t snap, int64_t chunk,
   input = check_fopen(buffer, "rb");
   check_fread(bheader, sizeof(struct binary_output_header), 1, input);
   assert(bheader->magic == ROCKSTAR_MAGIC);
+  if (bheader->format_revision != HALO_FORMAT_REVISION) {
+    fprintf(stderr, "[Error] Incompatible halo binary format revision in %s "
+	    "(found %"PRId32", expected %"PRId32")\n", buffer,
+	    bheader->format_revision, (int32_t)HALO_FORMAT_REVISION);
+    exit(1);
+  }
   fclose(input);
 }
 
@@ -185,6 +191,12 @@ void load_binary_halos(int64_t snap, int64_t chunk,
   input = check_fopen(buffer, "rb");
   check_fread(bheader, sizeof(struct binary_output_header), 1, input);
   assert(bheader->magic == ROCKSTAR_MAGIC);
+  if (bheader->format_revision != HALO_FORMAT_REVISION) {
+    fprintf(stderr, "[Error] Incompatible halo binary format revision in %s "
+	    "(found %"PRId32", expected %"PRId32")\n", buffer,
+	    bheader->format_revision, (int32_t)HALO_FORMAT_REVISION);
+    exit(1);
+  }
   assert(bheader->num_halos >= 0);
   assert(bheader->num_particles >= 0);
   check_realloc_s(*halos, sizeof(struct halo), bheader->num_halos);

@@ -104,6 +104,8 @@ void rockstar(float *bounds, int64_t manual_subs) {
     for (i=0; i<num_bp; i++) bp[i].bgid += num_all_fofs - num_bfofs;
 
   if (!manual_subs) {
+    //Serial path: every group is complete and analyzed right here.
+    for (i=0; i<num_all_fofs; i++) all_fofs[i].id = i;
     for (i=0; i<num_all_fofs; i++)
       find_subs(all_fofs + i);
 
@@ -129,6 +131,14 @@ void convert_bgroups_to_metafofs(void) {
     all_fofs[num_all_fofs+i] = mf;
   }
   num_all_fofs += num_metafofs;
+  //Parallel path: the groups sent out for analysis are this writer's complete
+  //local groups and the metafofs it owns (a cross-writer group belongs to its
+  //lowest chunk only; see bgroups_to_setlist()), so each group is analyzed
+  //exactly once and chunk*stride + index is a unique, global id.  The id rides
+  //along in the workunit's struct fof copy to whichever writer analyzes it.
+  assert(num_all_fofs < FOF_ID_CHUNK_STRIDE);
+  for (i=0; i<num_all_fofs; i++)
+    all_fofs[i].id = our_chunk*FOF_ID_CHUNK_STRIDE + i;
   fof_order = check_realloc(fof_order, sizeof(int64_t)*(num_all_fofs-num_bfofs),
 			    "Allocating fof order");
   for (i=0; i<(num_all_fofs-num_metafofs-num_bfofs); i++) fof_order[i] = i;

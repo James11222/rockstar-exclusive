@@ -291,6 +291,8 @@ void send_config(int64_t c) {
   snd(h0);
   snd(TRIM_OVERLAP);
   snd(ROUND_AFTER_TRIM);
+  snd(FORCE_RES);
+  snd(FORCE_RES_PHYS_MAX);
 #undef snd
 }
 
@@ -306,6 +308,8 @@ void recv_config(int64_t c) {
   rcv(h0);
   rcv(TRIM_OVERLAP);
   rcv(ROUND_AFTER_TRIM);
+  rcv(FORCE_RES);
+  rcv(FORCE_RES_PHYS_MAX);
 #undef rcv
  if (strlen(LIGHTCONE_ALT_SNAPS)) {
    for (i=0; i<3; i++)
@@ -1296,6 +1300,7 @@ void client(int64_t type) {
 	  read_input_names(LIGHTCONE_ALT_SNAPS, &snapnames, &NUM_SNAPS);
 	LIGHTCONE = 2;
 	get_input_filename(buffer, 1024, snap, block-(NUM_BLOCKS/2));
+	read_particles_block(buffer, block-(NUM_BLOCKS/2), NUM_BLOCKS/2);
       }
       else {
 	if (LIGHTCONE == 2) {
@@ -1303,8 +1308,10 @@ void client(int64_t type) {
 	  read_input_names(SNAPSHOT_NAMES, &snapnames, &NUM_SNAPS);
 	}	  
 	get_input_filename(buffer, 1024, snap, block);
+	read_particles_block(buffer, block,
+			     (LIGHTCONE && strlen(LIGHTCONE_ALT_SNAPS)) ?
+			     NUM_BLOCKS/2 : NUM_BLOCKS);
       }
-      read_particles(buffer);
       if (!block) output_config(NULL);
     }
       

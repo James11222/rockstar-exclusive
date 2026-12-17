@@ -69,12 +69,12 @@ int main(int argc, char **argv)
       if (block < 0) {
 	for (block=0; block<NUM_BLOCKS; block++) {
 	  get_input_filename(buffer, 1024, snap, block);
-	  read_particles(buffer);
+	  read_particles_block(buffer, block, NUM_BLOCKS);
 	}
       }
       else {
 	get_input_filename(buffer, 1024, snap, block);
-	read_particles(buffer);
+	read_particles_block(buffer, block, NUM_BLOCKS);
       }
     }
 

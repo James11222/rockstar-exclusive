@@ -98,23 +98,26 @@ float calc_scale_from_bins(float rs, float *bin_r, float *weights, int64_t num_b
   return rs;
 }
 
-void calc_scale_radius(struct halo *h, float mvir, float rvir, float vmax, float rvmax, float scale, struct potential *po, int64_t total_p, int64_t bound)
+void calc_scale_radius(struct halo *h, float mvir, float rvir, float vmax, float rvmax, float scale, struct potential *po, int64_t total_p, int64_t bound, int64_t excl)
 {
   float bin_r[MAX_SCALE_BINS+1]={0};
   float weights[MAX_SCALE_BINS]={0};
   int64_t i,j,num_bins=0,analyze_p=0,ppbin=0;
-  float rs = h->klypin_rs = estimate_scale_radius(mvir, rvir, vmax, rvmax, scale);
+  float rs = estimate_scale_radius(mvir, rvir, vmax, rvmax, scale);
+  if (excl) h->klypin_rs_excl = rs; else h->klypin_rs = rs;
   for (i=0; i<total_p-1; i++) {
      if (bound && (po[i].pe < po[i].ke)) continue;
+     if (excl && (po[i].flags != 1)) continue;
      analyze_p++;
   }
-  if (analyze_p < MIN_SCALE_PART) { h->rs = rs; return; }
+  if (analyze_p < MIN_SCALE_PART) { if (excl) h->rs_excl = rs; else h->rs = rs; return; }
   ppbin = ceil(((double)analyze_p/(double)MAX_SCALE_BINS));
   if (ppbin < MIN_PART_PER_BIN) 
     ppbin = (analyze_p) / ((int64_t)(analyze_p/MIN_PART_PER_BIN));
   bin_r[0] = 0;
   for (i=0,j=0; i<total_p-1; i++) {
     if (bound && (po[i].pe < po[i].ke)) continue;
+    if (excl && (po[i].flags != 1)) continue;
     if (++j==ppbin) {
       num_bins++;
       bin_r[num_bins] = 1e3*0.5*(sqrt(po[i].r2)+sqrt(po[i+1].r2));
@@ -126,5 +129,6 @@ void calc_scale_radius(struct halo *h, float mvir, float rvir, float vmax, float
   for (i=0; i<num_bins; i++)
     if (bin_r[i]*1e-3 < 3*FORCE_RES) weights[i] = 0.1;
 
-  h->rs = calc_scale_from_bins(rs, bin_r, weights, num_bins);
+  if (excl) h->rs_excl = calc_scale_from_bins(rs, bin_r, weights, num_bins);
+  else h->rs = calc_scale_from_bins(rs, bin_r, weights, num_bins);
 }

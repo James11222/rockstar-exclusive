@@ -310,6 +310,13 @@ void _calc_additional_halo_props(struct halo *h, int64_t total_p, int64_t bound)
   double vrms[3]={0}, xavg[3]={0}, vavg[3]={0}, mdiff;
   double cur_dens, rvir, mvir;
 
+  /* Exclusive twins: accumulated only over particles with po[].flags==1
+     (directly assigned to this halo; subhalo particles have flags 0 or 2). */
+  int64_t num_part_excl=0, part_mdelta_excl=0, np_alt_excl[4] = {0},
+    dens_tot_excl=0, parts_avgd_excl=0;
+  double cur_dens_excl, circ_v_excl, vmax_excl=0, rvmax_excl=0, m_excl=0;
+  double vrms_excl[3]={0}, vavg_excl[3]={0};
+
   for (j=0; j<total_p; j++) {
     if (bound && (po[j].pe < po[j].ke)) continue;
     num_part++;
@@ -335,6 +342,36 @@ void _calc_additional_halo_props(struct halo *h, int64_t total_p, int64_t bound)
 	rvmax = r;
       }
     }
+
+    if (po[j].flags == 1) {  //Exclusive accumulation (same r, same bound skip)
+      num_part_excl++;
+      cur_dens_excl = ((double)num_part_excl/(r*r*r));
+      if (cur_dens_excl > dens_thresh) {
+	part_mdelta_excl = num_part_excl;
+	dens_tot_excl = j;
+      }
+      if (cur_dens_excl > d1) np_alt_excl[0] = num_part_excl;
+      if (cur_dens_excl > d2) np_alt_excl[1] = num_part_excl;
+      if (cur_dens_excl > d3) np_alt_excl[2] = num_part_excl;
+      if (cur_dens_excl > d4) np_alt_excl[3] = num_part_excl;
+      if (cur_dens_excl > rvir_thresh) {
+	circ_v_excl = (double)num_part_excl/r;
+	if (part_mdelta_excl && circ_v_excl > vmax_excl) {
+	  vmax_excl = circ_v_excl;
+	  rvmax_excl = r;
+	}
+      }
+    }
+  }
+
+  /* Bound mass with NO radial cut, summed to the full halo extent (not the SO
+     radius), to match Subfind/VELOCIraptor-style bound masses. The loop above
+     counted num_part over all particles and num_part_excl over the
+     substructure-excluded (flags==1) ones; in the bound pass unbound particles
+     were skipped, so in that pass these are the bound counts. */
+  if (bound) {
+    h->mbound_tot = num_part*PARTICLE_MASS;
+    h->mbound_tot_excl = num_part_excl*PARTICLE_MASS;
   }
 
   for (j=0; j<dens_tot; j++) {
@@ -349,11 +386,23 @@ void _calc_additional_halo_props(struct halo *h, int64_t total_p, int64_t bound)
       vavg[k] += mdiff/(double)parts_avgd;
       vrms[k] += mdiff*(po[j].pos[k+3]-vavg[k]);
     }
+    //Exclusive velocity average and dispersion (dens_tot_excl <= dens_tot)
+    if (po[j].flags==1 && j<dens_tot_excl) {
+      parts_avgd_excl++;
+      for (k=0; k<3; k++) {
+	mdiff = po[j].pos[k+3]-vavg_excl[k];
+	vavg_excl[k] += mdiff/(double)parts_avgd_excl;
+	vrms_excl[k] += mdiff*(po[j].pos[k+3]-vavg_excl[k]);
+      }
+    }
   }
 
   m = part_mdelta*PARTICLE_MASS;
   if (!bound) h->m = m;
   else h->mgrav = m;
+  m_excl = part_mdelta_excl*PARTICLE_MASS;
+  if (!bound) h->m_excl = m_excl;
+  else h->mgrav_excl = m_excl;
   for (k=0; k<3; k++) vrms[k] = (parts_avgd>0) ? (vrms[k]/parts_avgd) : 0;
   if ((!bound) == (!BOUND_PROPS)) { //Works even if BOUND_PROPS > 1
     h->Xoff = h->Voff = 0;
@@ -381,13 +430,27 @@ void _calc_additional_halo_props(struct halo *h, int64_t total_p, int64_t bound)
 
     rvir = cbrt((3.0/(4.0*M_PI))*np_vir/particle_rvir_dens)*1e3;
     mvir = np_vir*PARTICLE_MASS;
-    calc_scale_radius(h, m, h->r, h->vmax, h->rvmax, SCALE_NOW, po, dens_tot, bound);
+    calc_scale_radius(h, m, h->r, h->vmax, h->rvmax, SCALE_NOW, po, dens_tot, bound, 0);
     for (j=0; j<3; j++) h->J[j] = PARTICLE_MASS*SCALE_NOW*L[j];
     h->energy = estimate_total_energy(dens_tot, &(h->kin_to_pot));
     Jh = PARTICLE_MASS*SCALE_NOW*sqrt(L[0]*L[0] + L[1]*L[1] + L[2]*L[2]);
     h->spin = (m>0) ? (Jh * sqrt(fabs(h->energy)) / (Gc*pow(m, 2.5))) : 0;
     h->bullock_spin = (m>0) ? (Jh / (mvir*sqrt(2.0*Gc*mvir*rvir*SCALE_NOW/1e3))) : 0;
     _calc_pseudo_evolution_masses(h,total_p,bound);
+
+    /* Exclusive properties. Placed after all inclusive computation (which
+       temporarily clobbers h->r for the calc_shape calls) so no inclusive
+       field or sequencing is disturbed. */
+    h->alt_m_excl[0] = np_alt_excl[0]*PARTICLE_MASS;
+    h->alt_m_excl[1] = np_alt_excl[1]*PARTICLE_MASS;
+    h->alt_m_excl[2] = np_alt_excl[2]*PARTICLE_MASS;
+    h->alt_m_excl[3] = np_alt_excl[3]*PARTICLE_MASS;
+    for (k=0; k<3; k++) vrms_excl[k] = (parts_avgd_excl>0) ? (vrms_excl[k]/parts_avgd_excl) : 0;
+    h->vrms_excl = sqrt(vrms_excl[0] + vrms_excl[1] + vrms_excl[2]);
+    h->vmax_excl = VMAX_CONST*sqrt(vmax_excl*vmax_conv);
+    h->rvmax_excl = rvmax_excl*1e3;
+    h->r_excl = cbrt((3.0/(4.0*M_PI))*part_mdelta_excl/particle_thresh_dens[0])*1e3;
+    calc_scale_radius(h, m_excl, h->r_excl, h->vmax_excl, h->rvmax_excl, SCALE_NOW, po, dens_tot_excl, bound, 1);
   }
 }
 
