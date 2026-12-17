@@ -71,6 +71,7 @@ Ported from `../../rockstar` (yt-project lineage, branch `exclusive`, commit b07
   - `find_subs()` copies the id to every halo it creates. `add_new_halo()` sets it to -1 first.
 - New fields go at the end of `struct halo`. `HALO_FORMAT_REVISION` is 7, which differs from upstream (1, 2) and from the yt-lineage exclusive builds (5, 6; those have no `halfmass_radius`). `load_binary_header` and `load_binary_halos` reject `.bin` files with any other revision.
 - Columns are only appended, so existing column indices do not change: 15 in `halos_*.ascii` (ending in `fof_id`) and 12 in `out_*.list` (ending in `FOF_ID`).
+- `scripts/gen_merger_cfg.pl` writes `EXTRA_PARAMS = 35` with matching labels, descriptions and interpolations (each `_excl` column uses its inclusive twin's method) for consistent-trees, which needs `MAX_EXTRA_PARAMS >= 35` and a config-line buffer above 1024 chars (see `../consistent-trees/CLAUDE.md`). If `out_*.list` columns change, update all four lines there. Do not drop `FOF_ID` by lowering `EXTRA_PARAMS`: consistent-trees would read it as the `Phantom` column.
 - Invariants to preserve:
   - Pre-existing columns stay byte-identical to an unmodified build. Check with a serial run, or a parallel run with `NUM_WRITERS = 1`.
   - Halos without children (`num_cp == num_p`) have each `_excl` column exactly equal to its inclusive twin. The exclusive Welford loop copies the inclusive arithmetic to guarantee this.
