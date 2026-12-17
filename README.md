@@ -88,6 +88,12 @@ non-Unix environments.  (Mac OS X is fine; Windows is not).
     one large part file can be shared by several readers.  The cosmology, box
     size, scale factor and particle mass are read from `info.txt`,
     `part_header.txt` and the particle mass column, so you do not set them.
+    `FORCE_RES` is also set for you, to the finest cell size `BOX_SIZE /
+    2^level` (comoving), where `level` is `levelmax` from `info.txt`; if the
+    run's `namelist.txt` sets `aexp_lock_refine`, `level` is lowered at early
+    times as RAMSES2 does.  A `FORCE_RES` in the config file is ignored.  An
+    explicit `FORCE_RES_PHYS_MAX` that differs from `FORCE_RES` is kept as a
+    physical cap.
     Positions become comoving Mpc/h (`unit_l/aexp`), velocities physical
     peculiar km/s (`unit_l/unit_t`), and `birth_id` is used as the particle
     ID.  All particles must have the same mass.  Without `SNAPSHOT_NAMES`,

@@ -10,10 +10,15 @@
  *   (e.g. pos f4 3, vel f4 3, mass f4 1, level i4 1, birth_id i4 1).
  * Because every column is contiguous, any particle range can be read
  * with a seek per column, which lets several readers share one file.
+ *
+ * FORCE_RES is set to the finest cell size, BOX_SIZE / 2^level, where level
+ * is levelmax from info.txt, lowered at early times as RAMSES2 does when
+ * the run's namelist.txt sets aexp_lock_refine > 0.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <stdint.h>
 #include <inttypes.h>
 #include <math.h>
@@ -49,8 +54,8 @@ struct ramses_field {
 };
 
 struct ramses_info {
-  int64_t nfile, ndim;
-  double boxlen, aexp, H0, omega_m, omega_l, unit_l, unit_d, unit_t;
+  int64_t nfile, ndim, levelmin, levelmax;
+  double boxlen, aexp, H0, omega_m, omega_l, omega_b, unit_l, unit_d, unit_t;
 };
 
 struct ramses_header {
@@ -83,19 +88,22 @@ static void ramses_read_info(char *dir, struct ramses_info *info) {
     if (!strcmp(key, k)) { info->var = conv(val); found++; continue; }
     RAMSES_KEY("nfile", nfile, atoll);
     RAMSES_KEY("ndim", ndim, atoll);
+    RAMSES_KEY("levelmin", levelmin, atoll);
+    RAMSES_KEY("levelmax", levelmax, atoll);
     RAMSES_KEY("boxlen", boxlen, atof);
     RAMSES_KEY("aexp", aexp, atof);
     RAMSES_KEY("H0", H0, atof);
     RAMSES_KEY("omega_m", omega_m, atof);
     RAMSES_KEY("omega_l", omega_l, atof);
+    RAMSES_KEY("omega_b", omega_b, atof);
     RAMSES_KEY("unit_l", unit_l, atof);
     RAMSES_KEY("unit_d", unit_d, atof);
     RAMSES_KEY("unit_t", unit_t, atof);
 #undef RAMSES_KEY
   }
   fclose(input);
-  if (found != 10) {
-    fprintf(stderr, "[Error] Expected 10 known keys in %s; found %"PRId64".\n",
+  if (found != 13) {
+    fprintf(stderr, "[Error] Expected 13 known keys in %s; found %"PRId64".\n",
 	    filename, found);
     exit(1);
   }
@@ -104,6 +112,80 @@ static void ramses_read_info(char *dir, struct ramses_info *info) {
 	    filename, info->ndim);
     exit(1);
   }
+  if (info->levelmin < 1 || info->levelmax < info->levelmin) {
+    fprintf(stderr, "[Error] %s has levelmin = %"PRId64" and levelmax = "
+	    "%"PRId64".\n", filename, info->levelmin, info->levelmax);
+    exit(1);
+  }
+}
+
+/* Returns aexp_lock_refine from the namelist copy (namelist.txt) in an
+   output folder, or -1 (RAMSES2's default: no lock) if it is not set.
+   Only lines inside a namelist group (between "&NAME" and "/") are read;
+   text after "!" is a comment and Fortran "d" exponents are accepted. */
+static double ramses_read_aexp_lock(char *dir, int64_t verbose) {
+  char filename[RAMSES_PATH_LEN], buffer[1024], *c, *k, *v, *end;
+  const char *key = "aexp_lock_refine";
+  int64_t in_group = 0, keylen = strlen(key);
+  double value = -1;
+  FILE *input;
+  RAMSES_PATH(filename, "%s/namelist.txt", dir);
+  if (!(input = fopen(filename, "r"))) {
+    if (verbose)
+      fprintf(stderr, "[Warning] No %s; assuming aexp_lock_refine is not "
+	      "set when deriving FORCE_RES.\n", filename);
+    return -1;
+  }
+  while (fgets(buffer, 1024, input)) {
+    if ((c = strchr(buffer, '!'))) *c = 0;
+    for (c = buffer; *c; c++) *c = tolower((unsigned char)*c);
+    c = _ramses_trim(buffer);
+    if (c[0] == '&') { in_group = 1; continue; }
+    if (c[0] == '/') { in_group = 0; continue; }
+    if (!in_group) continue;
+    for (k = strstr(c, key); k; k = strstr(k+1, key)) {
+      if (k > c && k[-1] != ' ' && k[-1] != '\t' && k[-1] != ',') continue;
+      v = k + keylen;
+      while (*v == ' ' || *v == '\t') v++;
+      if (*v != '=') continue;
+      v++;
+      for (k = v; *k && *k != ','; k++) if (*k == 'd') *k = 'e';
+      value = strtod(v, &end);
+      if (end == v) {
+	fprintf(stderr, "[Error] Cannot parse %s in %s.\n", key, filename);
+	exit(1);
+      }
+      break;
+    }
+  }
+  fclose(input);
+  return value;
+}
+
+/* Finest AMR level allowed at this snapshot, as core_top_level() in
+   RAMSES2's core/core_sf_support.f90 computes it.  mass_code is the
+   particle mass in code units. */
+static int64_t ramses_top_level(struct ramses_info *info, double aexp_lock,
+				double mass_code, char *dir) {
+  int64_t l, nlevelmax_part = -1, lock;
+  double mm1;
+  if (aexp_lock <= 0) return info->levelmax;
+  /* nlevelmax_part, as in r_broadcast_mp_min() (pm/input_part.f90). */
+  for (l=1; l<64; l++) {
+    mm1 = pow(0.5, 3*l) * (1.0 - info->omega_b/info->omega_m);
+    if (mm1 > 0.9*mass_code && mm1 < 1.1*mass_code) { nlevelmax_part = l; break; }
+  }
+  if (nlevelmax_part < 0) {
+    fprintf(stderr, "[Error] With aexp_lock_refine set, RAMSES2 needs a "
+	    "particle mass of 0.5^(3l)(1-omega_b/omega_m) for some level l, "
+	    "but %s has %.9g (code units).\n", dir, mass_code);
+    exit(1);
+  }
+  /* The cast truncates toward zero, like Fortran int(). */
+  lock = info->levelmax
+    + (int64_t)(log(info->aexp/aexp_lock/2.0)/log(2.0));
+  if (lock < nlevelmax_part + 4) lock = nlevelmax_part + 4;
+  return (lock < info->levelmax) ? lock : info->levelmax;
 }
 
 static void ramses_read_header(char *dir, struct ramses_header *h) {
@@ -233,8 +315,8 @@ void load_particles_ramses2(char *filename, int64_t block, int64_t num_blocks,
   struct ramses_header h;
   struct ramses_field *fpos, *fvel, *fmass, *fid;
   int64_t j, k, ifile, nfiles, is_dir, npart, file_start, p_start, to_read;
-  int64_t lo, hi, done, n, out, mass_found = 0;
-  double pos_factor, vel_factor, mass_code = 0, m, x;
+  int64_t lo, hi, done, n, out, mass_found = 0, level;
+  double pos_factor, vel_factor, mass_code = 0, m, x, aexp_lock, old_force_res;
   float xf;
   void *buffer = NULL;
   FILE *input;
@@ -370,11 +452,25 @@ void load_particles_ramses2(char *filename, int64_t block, int64_t num_blocks,
     / RAMSES_MSUN_IN_G * h0;
   AVG_PARTICLE_SPACING = cbrt(PARTICLE_MASS / (Om*CRITICAL_DENSITY));
 
+  /* Force resolution: the finest cell size, comoving.  The cfg value is
+     replaced.  A FORCE_RES_PHYS_MAX equal to the old FORCE_RES was set
+     from it by setup_config() (or by an earlier snapshot), so it follows
+     the new value; an explicit, different physical cap is kept. */
+  aexp_lock = ramses_read_aexp_lock(dir, block <= 0);
+  level = ramses_top_level(&info, aexp_lock, mass_code, dir);
+  old_force_res = FORCE_RES;
+  FORCE_RES = ldexp(BOX_SIZE, -(int)level);
+  if (FORCE_RES_PHYS_MAX == old_force_res) FORCE_RES_PHYS_MAX = FORCE_RES;
+
   if (block <= 0)
     fprintf(stderr, "[RAMSES2] %s: SCALE_NOW = %.17g, h0 = %.17g, Om = %.17g, "
 	    "Ol = %.17g, BOX_SIZE = %.17g Mpc/h, PARTICLE_MASS = %.17g Msun/h, "
 	    "TOTAL_PARTICLES = %"PRId64", pos_factor = %.17g, "
-	    "vel_factor = %.17g\n", filename, SCALE_NOW, h0, Om, Ol, BOX_SIZE,
-	    PARTICLE_MASS, TOTAL_PARTICLES, pos_factor, vel_factor);
+	    "vel_factor = %.17g, levelmax = %"PRId64", aexp_lock_refine = %g, "
+	    "level = %"PRId64", FORCE_RES = BOX_SIZE/2^level = %.17g Mpc/h, "
+	    "FORCE_RES_PHYS_MAX = %.17g Mpc/h\n", filename, SCALE_NOW, h0, Om,
+	    Ol, BOX_SIZE, PARTICLE_MASS, TOTAL_PARTICLES, pos_factor,
+	    vel_factor, info.levelmax, aexp_lock, level, FORCE_RES,
+	    FORCE_RES_PHYS_MAX);
   *num_p = out;
 }
